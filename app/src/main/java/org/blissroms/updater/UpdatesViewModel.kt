@@ -1,5 +1,6 @@
 /*
  * SPDX-FileCopyrightText: The LineageOS Project
+ * SPDX-FileCopyrightText: 2026 The BlissRoms Project
  * SPDX-License-Identifier: Apache-2.0
  */
 
@@ -19,11 +20,19 @@ import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import org.blissroms.updater.data.ChangelogEntry
 import org.blissroms.updater.data.Update
 import org.blissroms.updater.updatescheck.UpdatesCheckModel
 import org.blissroms.updater.updatescheck.UpdatesCheckState
 
 private const val TAG = "UpdatesViewModel"
+
+sealed interface ChangelogState {
+    data object Loading : ChangelogState
+    data class Success(val entry: ChangelogEntry) : ChangelogState
+    data class Error(val message: String? = null) : ChangelogState
+    data object Empty : ChangelogState
+}
 
 class UpdatesViewModel(
     application: Application,
@@ -34,6 +43,7 @@ class UpdatesViewModel(
         val isOnline: Boolean = true,
         val lastCheckedTimestamp: Long = 0L,
         val hasUpdateCheckFailed: Boolean = false,
+        val changelogState: ChangelogState = ChangelogState.Loading,
     ) {
         val updatesCheckModel = UpdatesCheckModel(
             state = when {
@@ -66,6 +76,7 @@ class UpdatesViewModel(
         viewModelScope.launch {
             repository.observeLocalUpdates().collect { updates ->
                 _uiState.update { it.copy(updates = updates) }
+                fetchChangelog(updates)
             }
         }
 
@@ -76,7 +87,10 @@ class UpdatesViewModel(
                     _uiState.update { it.copy(isOnline = networkState.isOnline) }
                 }
                 .filter { it.isOnline }
-                .collect { fetchUpdates() }
+                .collect {
+                    fetchUpdates()
+                    fetchChangelog()
+                }
         }
     }
 
@@ -96,6 +110,7 @@ class UpdatesViewModel(
                     appStateRepository.setLastCheckedTimestamp(fetchedAt)
                 }
                 _uiState.update { it.copy(isCheckingForUpdates = false) }
+                fetchChangelog(_uiState.value.updates)
             } catch (e: Exception) {
                 Log.e(TAG, "Failed to fetch updates", e)
                 _uiState.update {
@@ -103,6 +118,33 @@ class UpdatesViewModel(
                         isCheckingForUpdates = false,
                         hasUpdateCheckFailed = true,
                     )
+                }
+            }
+        }
+    }
+
+    fun fetchChangelog() {
+        fetchChangelog(_uiState.value.updates)
+    }
+
+    private fun fetchChangelog(updates: List<Update>) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(changelogState = ChangelogState.Loading) }
+            try {
+                val entry = repository.fetchChangelogForBuild(updates.firstOrNull())
+                _uiState.update {
+                    it.copy(
+                        changelogState = if (entry != null) {
+                            ChangelogState.Success(entry)
+                        } else {
+                            ChangelogState.Empty
+                        }
+                    )
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed to fetch changelog", e)
+                _uiState.update {
+                    it.copy(changelogState = ChangelogState.Error(e.message))
                 }
             }
         }

@@ -12,20 +12,28 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import org.blissroms.updater.updatescheck.UpdatesCheckState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -35,14 +43,17 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.android.settingslib.spa.framework.compose.LocalNavController
 import com.android.settingslib.spa.framework.compose.NavControllerWrapper
+import com.android.settingslib.spa.framework.theme.SettingsShape
 import com.android.settingslib.spa.framework.theme.SettingsTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.Scaffold
@@ -104,6 +115,7 @@ abstract class UpdatesScaffoldActivity : ComponentActivity() {
                         controllerStateVersion = controllerStateVersion,
                         onRefreshClick = { onRefreshClick() },
                         onLocalUpdateClick = { onLocalUpdateClick() },
+                        onRetryChangelog = { viewModel.fetchChangelog() },
                         onPreferencesClick = {
                             startActivity(
                                 Intent(
@@ -140,6 +152,7 @@ private fun UpdatesScaffoldContent(
     controllerStateVersion: Int,
     onRefreshClick: () -> Unit,
     onLocalUpdateClick: () -> Unit,
+    onRetryChangelog: () -> Unit,
     onPreferencesClick: () -> Unit,
     onControllerStateChanged: () -> Unit,
 ) {
@@ -282,6 +295,7 @@ private fun UpdatesScaffoldContent(
             WhatsNewScreen(
                 paddingValues = paddingValues,
                 uiState = uiState,
+                onRetry = onRetryChangelog,
             )
         } else if (isWideScreen()) {
             WideUpdatesScaffold(
@@ -301,6 +315,7 @@ private fun UpdatesScaffoldContent(
 private fun WhatsNewScreen(
     paddingValues: PaddingValues,
     uiState: UpdatesViewModel.UiState,
+    onRetry: () -> Unit,
 ) {
     Column(
         modifier = Modifier
@@ -310,7 +325,7 @@ private fun WhatsNewScreen(
     ) {
         Column(
             modifier = Modifier
-                .weight(1f)
+                .fillMaxWidth()
                 .padding(SettingsDimension.itemPadding)
         ) {
             Text(
@@ -318,10 +333,132 @@ private fun WhatsNewScreen(
                 style = MaterialTheme.typography.headlineLarge,
                 modifier = Modifier.padding(bottom = 16.dp)
             )
+
+            when (val state = uiState.changelogState) {
+                is ChangelogState.Loading -> {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 48.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(16.dp),
+                        ) {
+                            CircularProgressIndicator(
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                            Text(
+                                text = stringResource(R.string.changelog_loading),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+
+                is ChangelogState.Error -> {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 32.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.changelog_error),
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = MaterialTheme.colorScheme.error,
+                            )
+                            FilledTonalButton(onClick = onRetry) {
+                                Text(text = stringResource(R.string.retry))
+                            }
+                        }
+                    }
+                }
+
+                is ChangelogState.Empty -> {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 32.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = stringResource(R.string.changelog_empty),
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+
+                is ChangelogState.Success -> {
+                    ChangelogCard(entry = state.entry)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ChangelogCard(
+    entry: org.blissroms.updater.data.ChangelogEntry,
+    modifier: Modifier = Modifier,
+) {
+    Card(
+        modifier = modifier.fillMaxWidth(),
+        shape = SettingsShape.CornerExtraSmall2,
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceBright,
+        ),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(SettingsDimension.itemPaddingAround),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                val headerTitle = buildString {
+                    if (entry.version.isNotEmpty()) {
+                        append("Bliss v${entry.version}")
+                    } else {
+                        append(stringResource(R.string.brand_name))
+                    }
+                    if (!entry.variantName.isNullOrEmpty()) {
+                        append(" • ")
+                        append(entry.variantName)
+                    }
+                }
+                Text(
+                    text = headerTitle,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+
+                if (entry.buildDate.isNotEmpty()) {
+                    Text(
+                        text = entry.buildDate,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+
             Text(
-                text = stringResource(R.string.whats_new_description),
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                text = entry.content,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
     }

@@ -12,6 +12,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerializationException
 import org.blissroms.updater.data.source.local.UpdatesLocalDataSource
 import org.blissroms.updater.data.source.network.UpdatesNetworkDataSource
+import org.blissroms.updater.data.source.network.toChangelogEntry
 import org.blissroms.updater.data.source.network.toUpdate
 import org.blissroms.updater.deviceinfo.DeviceInfoUtils
 import org.blissroms.updater.notifications.NotificationHelper
@@ -27,6 +28,58 @@ class UpdatesRepository(
     private val localDataSource: UpdatesLocalDataSource,
 ) {
     fun observeLocalUpdates(): Flow<List<Update>> = localDataSource.observeUpdates()
+
+    /**
+     * Fetches the changelog for the relevant build:
+     * - If [targetUpdate] is present (new build available), fetches the changelog for that build.
+     * - If [targetUpdate] is null (device is up to date), matches and fetches the changelog for the installed build.
+     */
+    suspend fun fetchChangelogForBuild(targetUpdate: Update?): ChangelogEntry? = withContext(Dispatchers.IO) {
+        if (!networkMonitor.currentNetworkState.isOnline) {
+            throw IOException("No internet connection")
+        }
+
+        val response = networkDataSource.fetchBlissBuilds()
+        val builds = response.data
+        if (builds.isEmpty()) return@withContext null
+
+        val currentVariant = DeviceInfoUtils.releaseVariant.trim()
+        val installedBuild = DeviceInfoUtils.blissBuild.trim()
+
+        val matchedBuild = if (targetUpdate != null) {
+            // Case 1: A new update is available on OTA
+            builds.find {
+                it.filename?.removeSuffix(".zip").equals(targetUpdate.name.removeSuffix(".zip"), ignoreCase = true)
+            } ?: builds.filter {
+                currentVariant.isEmpty() || it.variant?.slug.equals(currentVariant, ignoreCase = true)
+            }.find {
+                it.version.equals(targetUpdate.version, ignoreCase = true)
+            } ?: builds.firstOrNull {
+                currentVariant.isEmpty() || it.variant?.slug.equals(currentVariant, ignoreCase = true)
+            } ?: builds.firstOrNull()
+        } else {
+            // Case 2: No new update available (installed build matches OTA)
+            val buildDateStr = if (DeviceInfoUtils.buildDateTimestamp > 0) {
+                val sdf = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).apply {
+                    timeZone = java.util.TimeZone.getTimeZone("UTC")
+                }
+                sdf.format(java.util.Date(DeviceInfoUtils.buildDateTimestamp * 1000L))
+            } else ""
+
+            builds.find {
+                installedBuild.isNotEmpty() &&
+                    it.filename?.removeSuffix(".zip").equals(installedBuild.removeSuffix(".zip"), ignoreCase = true)
+            } ?: builds.filter {
+                currentVariant.isEmpty() || it.variant?.slug.equals(currentVariant, ignoreCase = true)
+            }.find {
+                buildDateStr.isNotEmpty() && it.buildDate == buildDateStr
+            } ?: builds.firstOrNull {
+                currentVariant.isEmpty() || it.variant?.slug.equals(currentVariant, ignoreCase = true)
+            } ?: builds.firstOrNull()
+        }
+
+        matchedBuild?.toChangelogEntry()
+    }
 
     /**
      * Fetches available updates from the server, syncs the local database, and posts a

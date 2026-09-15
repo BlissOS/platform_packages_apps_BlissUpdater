@@ -1,5 +1,6 @@
 /*
  * SPDX-FileCopyrightText: The LineageOS Project
+ * SPDX-FileCopyrightText: 2026 The BlissRoms Project
  * SPDX-License-Identifier: Apache-2.0
  */
 package org.blissroms.updater.data.source.network
@@ -14,6 +15,12 @@ import java.io.IOException
 import java.util.concurrent.TimeUnit
 
 class UpdatesNetworkDataSource(private val context: Context) {
+    private val json = Json {
+        ignoreUnknownKeys = true
+        isLenient = true
+        coerceInputValues = true
+    }
+
     private val serverUrl: String
         get() {
             val base = DeviceInfoUtils.updaterUri.trim().ifEmpty {
@@ -27,9 +34,19 @@ class UpdatesNetworkDataSource(private val context: Context) {
                 .replace("{variant}", DeviceInfoUtils.releaseVariant)
         }
 
+    private val changelogUrl: String
+        get() {
+            val base = context.getString(R.string.changelog_server_url)
+            require(base.startsWith("https://")) {
+                "Changelog server URL must use HTTPS: $base"
+            }
+            val device = DeviceInfoUtils.device.trim().ifEmpty { "obiwan" }
+            return base.replace("{device}", device)
+        }
+
     private val client = OkHttpClient.Builder()
         .callTimeout(10, TimeUnit.SECONDS)
-        .followRedirects(false)
+        .followRedirects(true)
         .build()
 
     fun fetchUpdates(): List<NetworkUpdate> {
@@ -45,6 +62,22 @@ class UpdatesNetworkDataSource(private val context: Context) {
             response.body?.string() ?: throw IOException("Empty response body")
         }
 
-        return Json.decodeFromString<List<NetworkUpdate>>(responseBody)
+        return json.decodeFromString<List<NetworkUpdate>>(responseBody)
+    }
+
+    fun fetchBlissBuilds(): BlissBuildsResponse {
+        val request = Request.Builder()
+            .url(changelogUrl)
+            .build()
+
+        val responseBody = client.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) {
+                throw IOException("Unexpected HTTP status: ${response.code}")
+            }
+
+            response.body?.string() ?: throw IOException("Empty response body")
+        }
+
+        return json.decodeFromString<BlissBuildsResponse>(responseBody)
     }
 }
