@@ -86,7 +86,7 @@ android {
 }
 
 room {
-    schemaDirectory("$projectDir/schemas")
+    schemaDirectory("$rootDir/schemas")
 }
 
 dependencies {
