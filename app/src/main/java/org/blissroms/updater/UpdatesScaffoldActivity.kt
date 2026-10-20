@@ -14,18 +14,18 @@ import androidx.activity.viewModels
 import org.blissroms.updater.updatescheck.UpdatesCheckState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.calculateEndPadding
-import androidx.compose.foundation.layout.calculateStartPadding
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.rememberScrollState
@@ -45,12 +45,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.min
 import com.android.settingslib.spa.framework.compose.LocalNavController
 import com.android.settingslib.spa.framework.compose.NavControllerWrapper
 import com.android.settingslib.spa.framework.theme.SettingsShape
@@ -62,6 +60,8 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material.icons.Icons
@@ -265,24 +265,30 @@ private fun UpdatesScaffoldContent(
             )
         },
         bottomBar = {
-            UpdatesCheck(
-                model = uiState.updatesCheckModel,
-                uiState = rememberUpdatesCheckUiState(uiState.updatesCheckModel.state),
-                updateZipName = uiState.updates.firstOrNull()?.name,
-                primaryUpdate = primaryUpdate,
-                onPrimaryAction = { action, downloadId ->
-                    val controller = updaterController ?: return@UpdatesCheck
-                    val update = controller.getUpdate(downloadId) ?: return@UpdatesCheck
-                    actionHandler?.perform(action, update)
-                    onControllerStateChanged()
-                },
-                isWhatsNewVisible = showWhatsNew.value,
-                isInstallFailed = isInstallFailed,
-                isDownloadFailed = isDownloadFailed,
-                isNoUpdatesFound = isNoUpdatesFound,
-                onCheckClick = onRefreshClick,
-                onWhatsNewClick = { showWhatsNew.value = !showWhatsNew.value }
-            )
+            Box(
+                modifier = Modifier.fillMaxWidth(),
+                contentAlignment = Alignment.Center,
+            ) {
+                UpdatesCheck(
+                    model = uiState.updatesCheckModel,
+                    uiState = rememberUpdatesCheckUiState(uiState.updatesCheckModel.state),
+                    updateZipName = uiState.updates.firstOrNull()?.name,
+                    primaryUpdate = primaryUpdate,
+                    onPrimaryAction = { action, downloadId ->
+                        val controller = updaterController ?: return@UpdatesCheck
+                        val update = controller.getUpdate(downloadId) ?: return@UpdatesCheck
+                        actionHandler?.perform(action, update)
+                        onControllerStateChanged()
+                    },
+                    isWhatsNewVisible = showWhatsNew.value,
+                    isInstallFailed = isInstallFailed,
+                    isDownloadFailed = isDownloadFailed,
+                    isNoUpdatesFound = isNoUpdatesFound,
+                    onCheckClick = onRefreshClick,
+                    onWhatsNewClick = { showWhatsNew.value = !showWhatsNew.value },
+                    modifier = Modifier.widthIn(max = MaxContentWidth),
+                )
+            }
         }
     ) { paddingValues ->
         val isCheckFailed = uiState.updatesCheckModel.state == UpdatesCheckState.Error || 
@@ -321,10 +327,12 @@ private fun WhatsNewScreen(
         modifier = Modifier
             .fillMaxSize()
             .padding(paddingValues)
-            .verticalScroll(rememberScrollState())
+            .verticalScroll(rememberScrollState()),
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Column(
             modifier = Modifier
+                .widthIn(max = MaxContentWidth)
                 .fillMaxWidth()
                 .padding(SettingsDimension.itemPadding)
         ) {
@@ -469,23 +477,18 @@ private fun WideUpdatesScaffold(
     paddingValues: PaddingValues,
     updates: List<Update>,
 ) {
-    val layoutDirection = LocalLayoutDirection.current
-
-    Row(
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
-            .padding(
-                top = paddingValues.calculateTopPadding(),
-                start = paddingValues.calculateStartPadding(layoutDirection),
-                end = paddingValues.calculateEndPadding(layoutDirection),
-            )
+            .padding(paddingValues),
+        contentAlignment = Alignment.TopCenter,
     ) {
+        val paneSize = min(min(maxWidth, maxHeight), MaxContentWidth)
         UpdatesInformationPane(
             updates = updates,
             modifier = Modifier
-                .fillMaxHeight()
-                .verticalScroll(rememberScrollState())
-                .padding(bottom = paddingValues.calculateBottomPadding()),
+                .width(paneSize)
+                .verticalScroll(rememberScrollState()),
         )
     }
 }
@@ -515,6 +518,8 @@ private fun UpdatesInformationPane(
 
 
 
+private val MaxContentWidth = 600.dp
+
 @Composable
 private fun isWideScreen(): Boolean {
     val minWideScreenWidth = 600.dp
@@ -523,8 +528,6 @@ private fun isWideScreen(): Boolean {
 
     return with(density) { windowSize.width.toDp() >= minWideScreenWidth }
 }
-
-
 
 @Composable
 private fun getTitleForUpdateStatus(updates: List<Update>): String = when {

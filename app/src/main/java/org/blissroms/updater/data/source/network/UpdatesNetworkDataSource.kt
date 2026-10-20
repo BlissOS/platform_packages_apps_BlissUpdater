@@ -40,7 +40,8 @@ class UpdatesNetworkDataSource(private val context: Context) {
             require(base.startsWith("https://")) {
                 "Changelog server URL must use HTTPS: $base"
             }
-            val device = DeviceInfoUtils.device.trim().ifEmpty { "obiwan" }
+            val device = DeviceInfoUtils.device.trim()
+            require(device.isNotEmpty()) { "Device codename is not set" }
             return base.replace("{device}", device)
         }
 

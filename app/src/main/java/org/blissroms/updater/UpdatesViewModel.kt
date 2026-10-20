@@ -19,6 +19,8 @@ import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import org.blissroms.updater.data.ChangelogEntry
 import org.blissroms.updater.data.Update
@@ -65,6 +67,8 @@ class UpdatesViewModel(
     private val repository = updaterApplication.updatesRepository
     private val appStateRepository = updaterApplication.appStateRepository
     private val networkMonitor = updaterApplication.networkMonitor
+
+    private var changelogJob: Job? = null
 
     init {
         viewModelScope.launch {
@@ -128,7 +132,8 @@ class UpdatesViewModel(
     }
 
     private fun fetchChangelog(updates: List<Update>) {
-        viewModelScope.launch {
+        changelogJob?.cancel()
+        changelogJob = viewModelScope.launch {
             _uiState.update { it.copy(changelogState = ChangelogState.Loading) }
             try {
                 val entry = repository.fetchChangelogForBuild(updates.firstOrNull())
@@ -141,6 +146,8 @@ class UpdatesViewModel(
                         }
                     )
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Log.e(TAG, "Failed to fetch changelog", e)
                 _uiState.update {
