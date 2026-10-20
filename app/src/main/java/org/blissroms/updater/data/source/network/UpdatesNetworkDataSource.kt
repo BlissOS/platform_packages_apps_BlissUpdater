@@ -7,6 +7,8 @@ package org.blissroms.updater.data.source.network
 
 import android.content.Context
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.decodeFromJsonElement
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.blissroms.updater.R
@@ -63,7 +65,12 @@ class UpdatesNetworkDataSource(private val context: Context) {
             response.body?.string() ?: throw IOException("Empty response body")
         }
 
-        return json.decodeFromString<List<NetworkUpdate>>(responseBody)
+        val element = json.parseToJsonElement(responseBody)
+        if (element is JsonArray) {
+            return json.decodeFromJsonElement<List<NetworkUpdate>>(element)
+        }
+        return json.decodeFromJsonElement<LegacyUpdatesResponse>(element).response
+            .map { it.toNetworkUpdate(DeviceInfoUtils.sdkLevel) }
     }
 
     fun fetchBlissBuilds(): BlissBuildsResponse {
