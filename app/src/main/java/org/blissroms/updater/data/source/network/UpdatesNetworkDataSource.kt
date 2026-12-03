@@ -23,18 +23,37 @@ class UpdatesNetworkDataSource(private val context: Context) {
         coerceInputValues = true
     }
 
-    private val serverUrl: String
+    /**
+     * Expand placeholders and split comma-separated bliss.updater.uri templates.
+     * Default string resource is used only when the system property is empty.
+     */
+    private val serverUrls: List<String>
         get() {
-            val base = DeviceInfoUtils.updaterUri.trim().ifEmpty {
-                context.getString(R.string.updater_server_url)
+            val raw = DeviceInfoUtils.updaterUri.trim().ifEmpty {
+                context.getString(R.string.updater_server_url).trim()
             }
-            require(base.startsWith("https://")) {
-                "Update server URL must use HTTPS: $base"
+            require(raw.isNotEmpty()) {
+                "No OTA server configured; set bliss.updater.uri"
             }
-            return base
-                .replace("{device}", DeviceInfoUtils.device)
-                .replace("{variant}", DeviceInfoUtils.releaseVariant)
+            return raw.split(',')
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+                .map { expandTemplate(it) }
+                .onEach { url ->
+                    require(url.startsWith("https://")) {
+                        "Update server URL must use HTTPS: $url"
+                    }
+                }
         }
+
+    private fun expandTemplate(template: String): String {
+        return template
+            .replace("{device}", DeviceInfoUtils.device)
+            .replace("{variant}", DeviceInfoUtils.releaseVariant.ifEmpty { "vanilla" })
+            .replace("{type}", DeviceInfoUtils.releaseType.lowercase())
+            .replace("{incr}", DeviceInfoUtils.buildVersionIncremental)
+            .replace("{channel}", DeviceInfoUtils.otaChannel)
+    }
 
     private val changelogUrl: String
         get() {
@@ -48,23 +67,61 @@ class UpdatesNetworkDataSource(private val context: Context) {
         }
 
     private val client = OkHttpClient.Builder()
-        .callTimeout(10, TimeUnit.SECONDS)
+        .callTimeout(15, TimeUnit.SECONDS)
         .followRedirects(true)
         .build()
 
+    /**
+     * Try each configured check URL. Log and skip failures; return the merged
+     * catalog (newest datetime wins on duplicate filenames). If every URL fails,
+     * return an empty list so the UI fails gracefully instead of crashing.
+     */
     fun fetchUpdates(): List<NetworkUpdate> {
-        val request = Request.Builder()
-            .url(serverUrl)
-            .build()
+        val urls = serverUrls
+        val merged = LinkedHashMap<String, NetworkUpdate>()
+        var successes = 0
 
-        val responseBody = client.newCall(request).execute().use { response ->
+        for (url in urls) {
+            DeviceInfoUtils.logUpdater("OTA check GET $url")
+            try {
+                val body = getBody(url)
+                val updates = parseUpdates(body)
+                DeviceInfoUtils.logUpdater("OTA check OK $url → ${updates.size} update(s)")
+                successes++
+                for (update in updates) {
+                    val key = update.files.firstOrNull()?.filename
+                        ?: "${update.version}:${update.datetime}"
+                    val existing = merged[key]
+                    if (existing == null || update.datetime > existing.datetime) {
+                        merged[key] = update
+                    }
+                }
+            } catch (e: Exception) {
+                DeviceInfoUtils.logUpdaterWarn("OTA check failed for $url: ${e.message}", e)
+            }
+        }
+
+        if (successes == 0) {
+            DeviceInfoUtils.logUpdaterWarn(
+                "No OTA catalog reachable (${urls.size} URL(s) tried); continuing with no updates",
+            )
+            return emptyList()
+        }
+
+        return merged.values.sortedByDescending { it.datetime }
+    }
+
+    private fun getBody(url: String): String {
+        val request = Request.Builder().url(url).build()
+        return client.newCall(request).execute().use { response ->
             if (!response.isSuccessful) {
                 throw IOException("Unexpected HTTP status: ${response.code}")
             }
-
             response.body?.string() ?: throw IOException("Empty response body")
         }
+    }
 
+    private fun parseUpdates(responseBody: String): List<NetworkUpdate> {
         val element = json.parseToJsonElement(responseBody)
         if (element is JsonArray) {
             return json.decodeFromJsonElement<List<NetworkUpdate>>(element)

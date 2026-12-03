@@ -1,5 +1,6 @@
 /*
  * SPDX-FileCopyrightText: The LineageOS Project
+ * SPDX-FileCopyrightText: 2026 The BlissRoms Project
  * SPDX-License-Identifier: Apache-2.0
  */
 
@@ -7,6 +8,7 @@ package org.blissroms.updater.deviceinfo
 
 import android.os.Build
 import android.os.SystemProperties
+import android.util.Log
 import com.android.settingslib.DeviceInfoUtils as SettingsLibDeviceInfoUtils
 
 object DeviceInfoUtils : SettingsLibDeviceInfoUtils() {
@@ -19,10 +21,14 @@ object DeviceInfoUtils : SettingsLibDeviceInfoUtils() {
     private const val PROP_BUILD_VERSION_INCREMENTAL = "ro.build.version.incremental"
     private const val PROP_DEVICE = "ro.bliss.device"
     private const val PROP_NEXT_DEVICE = "ro.updater.next_device"
+    private const val PROP_RELEASE_TYPE = "ro.bliss.build.status"
     private const val PROP_RELEASE_VARIANT = "ro.bliss.build.variant"
     private const val PROP_UPDATER_ALLOW_DOWNGRADING = "lineage.updater.allow_downgrading"
     private const val PROP_UPDATER_URI = "bliss.updater.uri"
+    private const val PROP_OTA_CHANNEL = "ro.bliss.ota.channel"
     private const val PROP_UPDATE_RECOVERY = "persist.vendor.recovery_update"
+
+    private const val TAG = "BlissUpdater"
 
     // Read-only
     val androidVersion: String = Build.VERSION.RELEASE
@@ -50,6 +56,9 @@ object DeviceInfoUtils : SettingsLibDeviceInfoUtils() {
     val isABDevice: Boolean = SystemProperties.getBoolean(PROP_AB_DEVICE, false)
 
     @JvmStatic
+    val releaseType: String = SystemProperties.get(PROP_RELEASE_TYPE, "")
+
+    @JvmStatic
     val releaseVariant: String = SystemProperties.get(PROP_RELEASE_VARIANT, "")
 
     // Mutable at runtime
@@ -69,4 +78,27 @@ object DeviceInfoUtils : SettingsLibDeviceInfoUtils() {
     @JvmStatic
     val updaterUri: String
         get() = SystemProperties.get(PROP_UPDATER_URI, "")
+
+    /** OTA path token from blissify --codename / --ota-channel. Path-safe. */
+    @JvmStatic
+    val otaChannel: String
+        get() {
+            val raw = SystemProperties.get(PROP_OTA_CHANNEL, "")
+            val cleaned = raw.lowercase().filter { it.isLetterOrDigit() || it in "._-" }
+            return cleaned.ifEmpty { "stable" }
+        }
+
+    @JvmStatic
+    fun logUpdater(message: String) {
+        Log.i(TAG, message)
+    }
+
+    @JvmStatic
+    fun logUpdaterWarn(message: String, tr: Throwable? = null) {
+        if (tr != null) {
+            Log.w(TAG, message, tr)
+        } else {
+            Log.w(TAG, message)
+        }
+    }
 }
