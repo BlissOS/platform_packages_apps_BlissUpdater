@@ -25,6 +25,8 @@ object DeviceInfoUtils : SettingsLibDeviceInfoUtils() {
     private const val PROP_RELEASE_VARIANT = "ro.bliss.build.variant"
     private const val PROP_UPDATER_ALLOW_DOWNGRADING = "lineage.updater.allow_downgrading"
     private const val PROP_UPDATER_URI = "bliss.updater.uri"
+    /** Optional second check URL (Android props max 91 bytes; dual SF hosts use uri + uri2). */
+    private const val PROP_UPDATER_URI_2 = "bliss.updater.uri2"
     private const val PROP_OTA_CHANNEL = "ro.bliss.ota.channel"
     private const val PROP_UPDATE_RECOVERY = "persist.vendor.recovery_update"
 
@@ -77,7 +79,15 @@ object DeviceInfoUtils : SettingsLibDeviceInfoUtils() {
 
     @JvmStatic
     val updaterUri: String
-        get() = SystemProperties.get(PROP_UPDATER_URI, "")
+        get() {
+            val primary = SystemProperties.get(PROP_UPDATER_URI, "").trim()
+            val secondary = SystemProperties.get(PROP_UPDATER_URI_2, "").trim()
+            return when {
+                primary.isEmpty() -> secondary
+                secondary.isEmpty() -> primary
+                else -> "$primary,$secondary"
+            }
+        }
 
     /** OTA path token from blissify --codename / --ota-channel. Path-safe. */
     @JvmStatic
