@@ -144,7 +144,8 @@ class UpdatesRepository(
             return false
         }
 
-        if (update.osSdkLevel < DeviceInfoUtils.sdkLevel) {
+        // Missing os_sdk_level serializes as 0; treat as unknown rather than older.
+        if (update.osSdkLevel > 0 && update.osSdkLevel < DeviceInfoUtils.sdkLevel) {
             Log.d(TAG, "${update.name} is older than current Android version")
             return false
         }
