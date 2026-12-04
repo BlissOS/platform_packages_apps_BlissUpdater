@@ -112,8 +112,9 @@ class UserPreferencesRepository(context: Context) {
         }
     }
 
+    // Default off: SourceForge mirrors often 502 on update_engine ranged HTTPS streams.
     val streamUpdatesFlow: Flow<Boolean> = userPreferencesFlow.map { preferences ->
-        preferences[UserPreferencesKeys.STREAM_UPDATES] ?: true
+        preferences[UserPreferencesKeys.STREAM_UPDATES] ?: false
     }
 
     suspend fun getStreamUpdates(): Boolean = streamUpdatesFlow.first()
